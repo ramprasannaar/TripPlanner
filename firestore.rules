@@ -31,7 +31,7 @@ service cloud.firestore {
           && request.resource.data.join.size() > 0
           && request.resource.data.leave is string
           && request.resource.data.leave.size() > 0;
-        allow delete: if signedIn() && request.auth.uid == uid;
+        allow delete: if signedIn() && (request.auth.uid == uid || (tripExists(code) && get(/databases/$(database)/documents/trips/$(code)).data.creatorUid == request.auth.uid));
       }
     }
   }
