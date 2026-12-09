@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isTripCode(code) { return code.matches('^[A-Z0-9]{6}-[A-Z0-9]{6}$'); }
+    function tripExists(code) { return exists(/databases/$(database)/documents/trips/$(code)); }
+    function tripIsPublic(code) { return tripExists(code) && get(/databases/$(database)/documents/trips/$(code)).data.visibility == 'public'; }
+
+    match /trips/{code} {
+      allow create: if signedIn()
+        && request.resource.data.code == code
+        && request.resource.data.creatorUid == request.auth.uid
+        && request.resource.data.visibility in ['public', 'private']
+        && request.resource.data.keys().hasOnly(['code', 'organizer', 'start', 'destination', 'startDate', 'endDate', 'visibility', 'creatorUid', 'createdAt']);
+      // Private reads require the 12-character share code as the document ID.
+      // Public queries must filter visibility == 'public'.
+      allow get: if signedIn() && (resource.data.visibility == 'public' || isTripCode(code));
+      allow list: if signedIn() && resource.data.visibility == 'public';
+      allow update: if signedIn() && resource.data.creatorUid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.creatorUid == request.auth.uid;
+
+      match /travelers/{uid} {
+        allow read: if signedIn() && (tripIsPublic(code) || isTripCode(code));
+        allow create, update: if signedIn()
+          && isTripCode(code)
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['name', 'join', 'leave', 'createdAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.join is string
+          && request.resource.data.join.size() > 0
+          && request.resource.data.leave is string
+          && request.resource.data.leave.size() > 0;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+    }
+  }
+}
